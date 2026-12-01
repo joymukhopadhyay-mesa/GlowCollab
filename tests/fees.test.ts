@@ -55,6 +55,9 @@ describe("fallback classifier", () => {
     ["Hmm, what is the product exactly?", "UNCLEAR", null],
     ["Can you pay more?", "UNCLEAR", null],
     ["Stop emailing me", "OPT_OUT", null],
+    ["Thanks for thinking of me, but I'm fully booked this month.", "DECLINE", null],
+    ["Sorry, my schedule is full until January", "DECLINE", null],
+    ["I'm at capacity right now, unable to take this on", "DECLINE", null],
   ])("%s -> %s", (text, intent, fee) => {
     const c = classifyFallback(text);
     expect(c.intent).toBe(intent);

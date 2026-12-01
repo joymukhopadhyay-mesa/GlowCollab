@@ -11,7 +11,7 @@ const AD_RIGHTS_RE =
 const STRONG_DECLINE_RE =
   /\b(not interested|no thanks|no thank you|i'?ll pass|i will pass|pass on this|have to pass|going to pass|gonna pass|i decline|i'?ll decline|i must decline|not for me|not this time|count me out|i'?m out|no,? sorry|sorry,? no|i'?ll skip|skip this one)\b/;
 const DECLINE_RE =
-  /\b(decline|can'?t (do|take|commit|make)|cannot (do|take|commit|make)|won'?t be able|will not be able|not able to|not available|unavailable|regretfully|not possible for me|busy)\b/;
+  /\b(decline|can'?t (do|take|commit|make)|cannot (do|take|commit|make)|won'?t be able|will not be able|not able to|not available|unavailable|regretfully|not possible for me|busy|fully booked|booked up|booked solid|fully committed|at capacity|no capacity|no availability|no slots?|schedule is full|unable to)\b/;
 const ACCEPT_RE =
   /\b(yes|yeah|yep|yup|sure|sounds good|sounds great|sounds perfect|works for me|that works|it'?s a deal|deal|agreed|i agree|i accept|accept(ed)?|happy to|glad to|count me in|i'?m in|let'?s do (it|this)|absolutely|definitely|of course|confirm(ed)?|okay|ok|perfect|great|done|on board|i'?m game|go ahead)\b/;
 const ACCEPT_OFFER_RE =
