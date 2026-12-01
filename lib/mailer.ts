@@ -68,7 +68,8 @@ export async function sendOne(
 ): Promise<SendOneResult> {
   const env = opts.env ?? process.env;
   if (!realSendingEnabled(true, env)) {
-    return { sent: false, error: "Not sent: SEND_REAL_EMAILS is not true (recorded only)", provider_id: null };
+    // Recorded only (same as the simulation outbox): not an error, just not sent.
+    return { sent: false, error: null, provider_id: null };
   }
   try {
     let client = opts.resend;
