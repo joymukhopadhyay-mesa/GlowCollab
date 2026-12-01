@@ -1,0 +1,25 @@
+# --- secrets: never commit ---
+.env
+.env*.local
+
+# dependencies
+node_modules/
+
+# next.js / build
+.next/
+out/
+build/
+next-env.d.ts
+*.tsbuildinfo
+
+# vercel
+.vercel
+
+# misc
+.DS_Store
+Thumbs.db
+npm-debug.log*
+coverage/
+
+# local-only docs (school brief is not published)
+docs/*.pdf
