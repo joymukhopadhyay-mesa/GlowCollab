@@ -190,9 +190,9 @@ These are the assumptions I made where the brief is silent.
 24. Out-of-scope means exclusivity, ad usage rights, or a change to the deliverables (see decision 53). Exclusivity and ad rights are only escalated if that invitation's `deliverables` text doesn't already mention them. For example, "3 months ad usage rights" in the deliverables covers ad-rights requests. If everything the creator raised is already covered, normal fee logic runs on the rest of their reply.
 25. When the AI marks a reply OUT_OF_SCOPE without naming the item, it is still escalated. It's the manager's call.
 26. No email goes to the creator on a plain DECLINE, on the second UNCLEAR, or on OPT_OUT. The brief doesn't ask for one, and an opted-out creator must get nothing.
-27. Rule 6c (still above max after our counter) does send a short polite no.
+27. Rule 6c (still above max after our counter) does send a short polite no. This is the only decline where the app writes to the creator, and its wording is fixed (see decision 55).
 28. The escalation holding note to the creator says the manager will get back to them, and that nothing is agreed or ruled out.
-29. Opt-out phrases are detected in code before any AI call: "don't email me", "unsubscribe", "stop contacting", "remove me", "opt out", and similar. They give `DECLINED` plus `do_not_email`, and nothing is sent to that creator ever again, reminders included.
+29. Opt-out phrases are detected in code before any AI call: "don't email me", "unsubscribe", "stop contacting", "remove me", "opt out", and similar. They give `DECLINED` plus `do_not_email`, and nothing is sent to that creator ever again, reminders included. Abusive replies are treated the same way (decision 54).
 
 **AI step (`lib/classify.ts`)**
 
@@ -296,6 +296,27 @@ curl -X POST https://<your-app>.vercel.app/api/live/simulate-reply \
     - The rules treat `deliverables_change` like exclusivity: status ESCALATED, an `ESCALATION [INV-xxx]` email to the manager, and a neutral holding note to the creator. It can never count as "covered by the deliverables".
     - Simply restating the offered deliverables ("yes to the 1 reel and 2 stories at 12k") is not a change and is negotiated normally.
     - Changes to the posting deadline are not treated as out of scope.
+
+54. **An abusive reply is an opt-out.** In the second live test a creator answered the offer with "fuck off". It was recorded as a plain DECLINED, so the creator could still have received later emails (for example a reminder, if the campaign had other open invitations). Now an abusive reply is handled exactly like "don't email me": status DECLINED, `do_not_email` set, nothing more is ever sent to that creator, and it beats everything else in the same reply (a fee, an exclusivity request).
+    - **Code first.** `lib/prefilter.ts` flags abuse aimed at the sender: "fuck off" (including "f*** off", "fck off"), "go to hell", "piss off", "get lost", "screw you", "shut up", "up yours", "you are scammers / idiots / pathetic" and similar. This runs before any AI call, so it works without the AI.
+    - **AI second.** The classifier prompt says that an insulting, threatening or "go away" reply is `OPT_OUT`, which catches abuse that no fixed list would ("you lot are a waste of space").
+    - **Swearing for emphasis is not abuse.** "Fuck yeah, 12k works!", "holy shit that's a great rate" and "your offer is garbage, can you do 14k?" are negotiated normally. The code patterns are narrow on purpose and need the abuse to be aimed at the sender. Phrases like "damn you're generous", "I can't shut up about your serum" and "I'll go away for the weekend" are tested as not abusive.
+    - **No manager alert.** The manager sees it as `DECLINED` in the summary, like any other opt-out.
+
+55. **Decline email wording.** After a creator asks above the approved maximum twice, the creator gets this (subject `[INV-xxx] <campaign>: thank you`), with the creator's name and the invitation's `max_fee` filled in:
+
+    ```
+    Hi <creator name>,
+
+    Thanks so much for your reply. Our budget for this campaign tops out at ₹<max_fee>, so we'll have to pass this time.
+
+    We hope to collaborate on something soon.
+
+    Best,
+    Team Glowleaf
+    ```
+
+    It is used only in that case, because it explains a budget limit. When a creator declines on their own, or stays unclear twice, no email goes out, as before. The maximum shown is the one already offered in our counter, never a higher number.
 
 ## Tests
 

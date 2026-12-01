@@ -51,7 +51,9 @@ The deliverables the brand offered are given inside <offered_deliverables> tags 
 
 Return JSON with exactly these fields:
 - intent (one of):
-  OPT_OUT       the creator asks not to be emailed/contacted again, or to unsubscribe.
+  OPT_OUT       the creator asks not to be emailed/contacted again, or to unsubscribe, OR the reply is abusive:
+                it insults, swears AT, threatens or tells the brand to go away ("fuck off", "you scammers").
+                Profanity used for emphasis or enthusiasm ("fuck yeah, 12k works") is NOT abuse.
   OUT_OF_SCOPE  the creator asks for, or raises as a condition, exclusivity, or ad usage rights
                 (reusing, boosting or whitelisting their content in paid ads), or asks to CHANGE the
                 deliverables compared with <offered_deliverables> (fewer, more or different reels/stories/posts/

@@ -98,12 +98,13 @@ export function confirmationEmail(ctx: InviteContext, fee: number): OutgoingEmai
   );
 }
 
+/** Sent when the creator still asks for more than the approved maximum after our one counter. */
 export function politeNoEmail(ctx: InviteContext): OutgoingEmail {
   return toCreator(
     ctx,
     "polite_no",
     `${campaignName(ctx)}: thank you`,
-    `${hi(ctx)}\n\nThank you for considering this collaboration. Unfortunately we aren't able to go above our final offer for this campaign, so we won't be able to proceed this time. We'd love to work with you on a future campaign.\n\n${SIGNATURE}`,
+    `${hi(ctx)}\n\nThanks so much for your reply. Our budget for this campaign tops out at ${money(ctx.max_fee)}, so we'll have to pass this time.\n\nWe hope to collaborate on something soon.\n\nBest,\nTeam Glowleaf`,
   );
 }
 
