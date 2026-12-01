@@ -52,6 +52,48 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+export interface SendOneResult {
+  sent: boolean;
+  error: string | null;
+  provider_id: string | null;
+}
+
+/**
+ * Live mode: send one email now (optionally with Reply-To). Still gated by SEND_REAL_EMAILS=true;
+ * otherwise it is only recorded. Never throws.
+ */
+export async function sendOne(
+  e: OutgoingEmail,
+  opts: { env?: Env; resend?: ResendLike; replyTo?: string | null; timeoutMs?: number } = {},
+): Promise<SendOneResult> {
+  const env = opts.env ?? process.env;
+  if (!realSendingEnabled(true, env)) {
+    return { sent: false, error: "Not sent: SEND_REAL_EMAILS is not true (recorded only)", provider_id: null };
+  }
+  try {
+    let client = opts.resend;
+    if (!client) {
+      if (!env.RESEND_API_KEY) return { sent: false, error: "RESEND_API_KEY is not set", provider_id: null };
+      client = new Resend(env.RESEND_API_KEY) as unknown as ResendLike;
+    }
+    const res = await withTimeout(
+      client.emails.send({
+        from: env.EMAIL_FROM || "onboarding@resend.dev",
+        to: [e.to],
+        subject: e.subject,
+        text: e.body,
+        ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+      }),
+      opts.timeoutMs ?? 10000,
+    );
+    if (res?.error) return { sent: false, error: res.error.message || res.error.name || "Resend error", provider_id: null };
+    const id = (res?.data as { id?: string } | undefined)?.id ?? null;
+    return { sent: true, error: null, provider_id: id };
+  } catch (err) {
+    return { sent: false, error: err instanceof Error ? err.message : String(err), provider_id: null };
+  }
+}
+
 export async function deliver(emails: OutgoingEmail[], opts: DeliverOptions = {}): Promise<EmailRecord[]> {
   const env = opts.env ?? process.env;
   if (!realSendingEnabled(opts.sendReal, env)) {
