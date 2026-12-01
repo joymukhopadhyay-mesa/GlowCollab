@@ -187,7 +187,7 @@ These are the assumptions I made where the brief is silent.
 21. A counter *below* the current offer is confirmed at the creator's own number. They said yes to that specific fee.
 22. A counter with no number ("can you pay more?") is not a clear yes to a specific fee, so it is treated as UNCLEAR.
 23. After our single counter at `max_fee`, "yes" confirms at `max_fee`. Any number at or below `max_fee` confirms at that number, and anything above gets a polite no.
-24. Out-of-scope means exclusivity or ad usage rights. A request is only escalated if that invitation's `deliverables` text doesn't already mention it. For example, "3 months ad usage rights" in the deliverables covers ad-rights requests. If everything the creator raised is already covered, normal fee logic runs on the rest of their reply.
+24. Out-of-scope means exclusivity, ad usage rights, or a change to the deliverables (see decision 53). Exclusivity and ad rights are only escalated if that invitation's `deliverables` text doesn't already mention them. For example, "3 months ad usage rights" in the deliverables covers ad-rights requests. If everything the creator raised is already covered, normal fee logic runs on the rest of their reply.
 25. When the AI marks a reply OUT_OF_SCOPE without naming the item, it is still escalated. It's the manager's call.
 26. No email goes to the creator on a plain DECLINE, on the second UNCLEAR, or on OPT_OUT. The brief doesn't ask for one, and an opted-out creator must get nothing.
 27. Rule 6c (still above max after our counter) does send a short polite no.
@@ -287,6 +287,15 @@ curl -X POST https://<your-app>.vercel.app/api/live/simulate-reply \
 50. **Concurrency.** Each invitation row has a version number. A webhook and a tick touching the same invitation can't both apply a step; the loser re-reads and re-checks.
 51. **Sending in live mode** still requires `SEND_REAL_EMAILS=true`. Otherwise every email is stored as "recorded" (useful for a dry run). Only creator emails carry Reply-To; manager emails (escalation, summary) don't.
 52. **Security.** The webhook is verified with the Svix scheme (HMAC-SHA256 over `id.timestamp.body`, ±5 minutes). A test checks that it agrees with Resend's own SDK verifier. The cron secret is compared in constant time. `/api/live/status` and the Setup page show only on/off flags.
+
+### Added after the real end-to-end test
+
+53. **A request to change the deliverables is escalated, never confirmed.** In the live test, a creator replied "can we do 1 reel and 1 story but in 12000" to an offer of 1 Reel and 2 Stories. The app confirmed ₹12,000 with a confirmation email that still listed the original deliverables, so each side believed something different. The brief only names exclusivity and ad rights, so the app was only negotiating the fee. Now:
+    - The classifier sees the invitation's offered deliverables, as delimited data, and labels fewer, more or different reels/stories/posts/platforms as `deliverables_change`.
+    - A deterministic code check (`lib/deliverables.ts`) also flags a reply whose reel/story/post counts differ from the offer, or that says "skip / no / instead of / swap …". This works as a safety net even if the AI misses it, and without the AI at all.
+    - The rules treat `deliverables_change` like exclusivity: status ESCALATED, an `ESCALATION [INV-xxx]` email to the manager, and a neutral holding note to the creator. It can never count as "covered by the deliverables".
+    - Simply restating the offered deliverables ("yes to the 1 reel and 2 stories at 12k") is not a change and is negotiated normally.
+    - Changes to the posting deadline are not treated as out of scope.
 
 ## Tests
 

@@ -1,6 +1,6 @@
 // Live mode orchestration: real emails, real replies (Resend inbound webhook), timed reminders (cron tick).
 // The negotiation itself is lib/rules.ts, unchanged. This file only stores state and moves emails around.
-import type { ClassifiedReply, OutgoingEmail, InviteResult, FinalStatus } from "../types";
+import type { ClassifiedReply, OutgoingEmail, InviteResult, FinalStatus, ReplyContext } from "../types";
 import { parseWorkbook } from "../parse";
 import { validateWorkbook } from "../validate";
 import { isFinal, startInvite, step, type StepResult } from "../rules";
@@ -11,7 +11,7 @@ import type { SendOneResult } from "../mailer";
 
 export interface LiveDeps {
   store: LiveStore;
-  classify: (text: string) => Promise<ClassifiedReply>;
+  classify: (text: string, context?: ReplyContext) => Promise<ClassifiedReply>;
   send: (email: OutgoingEmail, replyTo: string | null) => Promise<SendOneResult>;
   now: () => Date;
   inboundAddress: string | null;
@@ -199,7 +199,7 @@ export async function handleInboundEmail(deps: LiveDeps, email: InboundEmail): P
     }
 
     // Empty after stripping (e.g. only quoted text) counts as an unclear reply.
-    const classification = await deps.classify(cleaned || "(empty reply)");
+    const classification = await deps.classify(cleaned || "(empty reply)", { deliverables: inv.ctx.deliverables });
     const now = deps.now();
     const applied = await applyStep(deps, inv, (cur) => {
       if (isFinal(cur.state.status)) return null;

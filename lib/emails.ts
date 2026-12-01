@@ -119,6 +119,7 @@ export function holdingEmail(ctx: InviteContext): OutgoingEmail {
 const ITEM_LABEL: Record<OutOfScopeItem, string> = {
   exclusivity: "exclusivity",
   ad_usage_rights: "ad usage rights",
+  deliverables_change: "a change to the deliverables",
 };
 
 export function escalationEmail(

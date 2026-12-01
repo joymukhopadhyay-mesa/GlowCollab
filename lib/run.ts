@@ -1,5 +1,5 @@
 // runCampaign: parse -> validate (all-or-nothing) -> simulate each invitation -> summaries -> deliver.
-import type { ClassifiedReply, ClassifierName, InviteResult, Invitation, OutgoingEmail, RunResult, FinalStatus } from "./types";
+import type { ClassifiedReply, ClassifierName, InviteResult, Invitation, OutgoingEmail, RunResult, FinalStatus, ReplyContext } from "./types";
 import { parseWorkbook } from "./parse";
 import { validateWorkbook } from "./validate";
 import { classifyReply, classifyOptionsFromEnv } from "./classify";
@@ -16,7 +16,7 @@ export interface RunOptions {
   sendReal?: boolean;
   env?: Record<string, string | undefined>;
   /** Override the classifier (tests). Defaults to Gemini-with-fallback from env. */
-  classify?: (text: string) => Promise<ClassifiedReply>;
+  classify?: (text: string, context?: ReplyContext) => Promise<ClassifiedReply>;
   resend?: ResendLike;
   /** Invitations simulated in parallel. */
   concurrency?: number;
@@ -97,7 +97,7 @@ interface SimOutcome {
 async function simulateInvite(
   ctx: InviteContext,
   queue: (string | null)[],
-  classify: (text: string) => Promise<ClassifiedReply>,
+  classify: (text: string, context: ReplyContext) => Promise<ClassifiedReply>,
 ): Promise<SimOutcome> {
   let { state, emails } = startInvite(ctx);
   const all: OutgoingEmail[] = [...emails];
@@ -112,7 +112,7 @@ async function simulateInvite(
     if (reply === null || reply.trim() === "") {
       ({ state, emails } = step(state, { type: "no_reply" }, ctx));
     } else {
-      const c = await classify(reply);
+      const c = await classify(reply, { deliverables: ctx.deliverables });
       lastClassifier = c.classifier;
       ({ state, emails } = step(state, { type: "reply", text: reply, classification: c }, ctx));
     }
@@ -161,20 +161,21 @@ export async function runCampaign(
     // Classifier with per-run cache and an overall AI time budget.
     const started = Date.now();
     const budgetMs = options.budgetMs ?? 25000;
-    const baseClassify = options.classify ?? ((t: string) => classifyReply(t, classifyOptionsFromEnv(env)));
+    const baseClassify =
+      options.classify ?? ((t: string, c?: ReplyContext) => classifyReply(t, classifyOptionsFromEnv(env), c));
     const cache = new Map<string, Promise<ClassifiedReply>>();
-    const classify = (text: string): Promise<ClassifiedReply> => {
-      const key = text.trim();
+    const classify = (text: string, context: ReplyContext): Promise<ClassifiedReply> => {
+      const key = `${context.deliverables ?? ""}\u0000${text.trim()}`;
       const hit = cache.get(key);
       if (hit) return hit;
       let p: Promise<ClassifiedReply>;
       if (isOptOut(text)) {
         p = Promise.resolve({ intent: "OPT_OUT", fee: null, out_of_scope: [], deal_intent: "DECLINE", classifier: "prefilter" });
       } else if (Date.now() - started >= budgetMs) {
-        p = Promise.resolve({ ...classifyFallback(text), classifier: "fallback", fallback_reason: "AI time budget used up" });
+        p = Promise.resolve({ ...classifyFallback(text, context), classifier: "fallback", fallback_reason: "AI time budget used up" });
       } else {
-        p = baseClassify(text).catch((err) => ({
-          ...classifyFallback(text),
+        p = baseClassify(text, context).catch((err) => ({
+          ...classifyFallback(text, context),
           classifier: "fallback" as const,
           fallback_reason: err instanceof Error ? err.message : String(err),
         }));

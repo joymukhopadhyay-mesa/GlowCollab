@@ -16,7 +16,7 @@ export async function liveDepsFromEnv(env: Env = process.env): Promise<LiveDeps>
   const aiOpts = classifyOptionsFromEnv(env);
   return {
     store,
-    classify: (text) => classifyReply(text, aiOpts),
+    classify: (text, context) => classifyReply(text, aiOpts, context),
     send: (email, replyTo) => sendOne(email, { env, replyTo }),
     now: () => new Date(),
     inboundAddress: cfg.inboundAddress,

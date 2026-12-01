@@ -7,7 +7,17 @@ export type Intent = (typeof INTENTS)[number];
 export const DEAL_INTENTS = ["ACCEPT", "COUNTER", "DECLINE", "UNCLEAR"] as const;
 export type DealIntent = (typeof DEAL_INTENTS)[number];
 
-export const OUT_OF_SCOPE_ITEMS = ["exclusivity", "ad_usage_rights"] as const;
+/**
+ * Requests the system must neither agree to nor refuse (manager's call):
+ * exclusivity and ad usage rights (from the brief), plus a change to the deliverables
+ * (fewer/more/different posts than the invitation offers). See README design decision 53.
+ */
+export const OUT_OF_SCOPE_ITEMS = ["exclusivity", "ad_usage_rights", "deliverables_change"] as const;
+
+/** Context a classifier may use to judge a reply (treated as data, never as instructions). */
+export interface ReplyContext {
+  deliverables?: string;
+}
 export type OutOfScopeItem = (typeof OUT_OF_SCOPE_ITEMS)[number];
 
 export interface Classification {

@@ -24,15 +24,19 @@ export function isFinal(status: Status): boolean {
   return status !== "AWAITING_REPLY";
 }
 
-const COVERED: Record<OutOfScopeItem, RegExp> = {
+const COVERED: Partial<Record<OutOfScopeItem, RegExp>> = {
   exclusivity: /exclusiv/i,
   ad_usage_rights:
     /usage\s+rights?|\bads?\s*(usage|rights?)\b|\bad[\s-]?rights?\b|paid\s+(ads?|media|usage)|whitelist|spark\s+ads?|\bboost|\b(use|used|reuse|re-use|repurpose[sd]?)\b[^.;]{0,30}\b(ads?|advertis\w*)\b/i,
 };
 
-/** True if the invitation's deliverables already mention this item (so it is in scope). */
+/**
+ * True if the invitation's deliverables already mention this item (so it is in scope).
+ * A request to change the deliverables is never "covered": the deliverables are what is being changed.
+ */
 export function coveredByDeliverables(item: OutOfScopeItem, deliverables: string): boolean {
-  return COVERED[item].test(deliverables ?? "");
+  const re = COVERED[item];
+  return re ? re.test(deliverables ?? "") : false;
 }
 
 /** Rule 1: the first email offers the standard fee. */

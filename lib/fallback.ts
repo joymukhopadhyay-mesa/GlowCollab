@@ -1,6 +1,7 @@
 // Deterministic keyword/regex classifier, used whenever Gemini is unavailable.
-import type { Classification, DealIntent, OutOfScopeItem } from "./types";
+import type { Classification, DealIntent, OutOfScopeItem, ReplyContext } from "./types";
 import { parseFee } from "./fees";
+import { asksToChangeDeliverables } from "./deliverables";
 import { isOptOut, normaliseText } from "./prefilter";
 
 const EXCLUSIVITY_RE = /\bexclusiv\w*|\bnon[\s-]?compete\b|\bonly (work|partner) with (you|glowleaf)\b/;
@@ -19,11 +20,12 @@ const HEDGE_RE =
   /\b(not sure|unsure|maybe|perhaps|might|let me think|thinking about it|get back to you|depends|what (is|are) the|could you (tell|explain|share)|more details|which product|when is|\?$)/;
 const NEGATED_ACCEPT_RE = /\b(not|isn'?t|don'?t|doesn'?t|no)\s+(ok|okay|fine|good|great|sure|happy|agree)\b/;
 
-export function detectOutOfScope(text: string): OutOfScopeItem[] {
+export function detectOutOfScope(text: string, context?: ReplyContext): OutOfScopeItem[] {
   const t = normaliseText(text);
   const items: OutOfScopeItem[] = [];
   if (EXCLUSIVITY_RE.test(t)) items.push("exclusivity");
   if (AD_RIGHTS_RE.test(t)) items.push("ad_usage_rights");
+  if (asksToChangeDeliverables(text, context?.deliverables)) items.push("deliverables_change");
   return items;
 }
 
@@ -44,12 +46,12 @@ function dealIntent(t: string, fee: number | null): DealIntent {
   return "UNCLEAR";
 }
 
-export function classifyFallback(text: string | null | undefined): Classification {
+export function classifyFallback(text: string | null | undefined, context?: ReplyContext): Classification {
   const raw = text ?? "";
   if (isOptOut(raw)) return { intent: "OPT_OUT", fee: null, out_of_scope: [], deal_intent: null };
   const t = normaliseText(raw).trim();
   const fee = parseFee(raw);
-  const out_of_scope = detectOutOfScope(raw);
+  const out_of_scope = detectOutOfScope(raw, context);
   const deal = dealIntent(t, fee);
   // An "accept" with a fee that is the creator's own number is handled by the rules engine
   // (COUNTER at X equal to the offer is a plain acceptance).

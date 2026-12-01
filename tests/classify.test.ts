@@ -35,7 +35,8 @@ describe("classifyReply with mocked Gemini (OpenRouter)", () => {
     expect(body.provider).toEqual({ only: ["google-vertex", "google-ai-studio"], allow_fallbacks: false, require_parameters: true });
     expect(body.messages[0].content).toMatch(/untrusted data/i);
     const user = body.messages[1].content as string;
-    expect(user.startsWith("<creator_reply>")).toBe(true);
+    expect(user.startsWith("<offered_deliverables>")).toBe(true);
+    expect(user.trimEnd().endsWith("</creator_reply>")).toBe(true);
     // The creator cannot close the data block early.
     expect(user.match(/<\/creator_reply>/g)).toHaveLength(1);
   });
