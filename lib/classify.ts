@@ -13,7 +13,7 @@ import {
   type OutOfScopeItem,
   type ReplyContext,
 } from "./types";
-import { asksToChangeDeliverables } from "./deliverables";
+import { asksToChangeDeliverables, hasChangeHint } from "./deliverables";
 import { classifyFallback, detectOutOfScope } from "./fallback";
 import { normaliseFee, parseFee } from "./fees";
 import { isOptOut } from "./prefilter";
@@ -55,10 +55,15 @@ Return JSON with exactly these fields:
                 it insults, swears AT, threatens or tells the brand to go away ("fuck off", "you scammers").
                 Profanity used for emphasis or enthusiasm ("fuck yeah, 12k works") is NOT abuse.
   OUT_OF_SCOPE  the creator asks for, or raises as a condition, exclusivity, or ad usage rights
-                (reusing, boosting or whitelisting their content in paid ads), or asks to CHANGE the
-                deliverables compared with <offered_deliverables> (fewer, more or different reels/stories/posts/
-                videos/platforms). Use this even if a fee is also named. Simply agreeing to or restating the
-                offered deliverables is NOT a change.
+                (reusing, boosting or whitelisting their content in paid ads), or EXPLICITLY asks to deliver something
+                different from <offered_deliverables> (fewer, more or different reels/stories/posts/videos/platforms).
+                Use this even if a fee is also named.
+                A deliverables change is ONLY an explicit request such as "can we do 1 reel and 1 story",
+                "skip the stories", "swap the stories for a YouTube short", "only reels", "an extra post".
+                These are NOT changes, so label the fee intent instead: stating a price for the work ("I charge 20k
+                for a Reel", "my rate for a reel is 12k"), naming an item while quoting a fee, repeating or agreeing
+                to the offered deliverables, or asking about the deadline. If you are unsure whether it is a change,
+                it is NOT one.
   ACCEPT        a clear yes to the offer as made, without naming a different fee.
   COUNTER       the creator names a specific fee they want or agree to (including "yes, at 12k").
   DECLINE       a clear no / not interested / unavailable.
@@ -128,8 +133,18 @@ function tidy(parsed: z.infer<typeof AiOutput>, text: string, context?: ReplyCon
   if (intent === "OUT_OF_SCOPE" && out_of_scope.length === 0) out_of_scope = detectOutOfScope(text, context);
   // Deterministic safety net: a reply whose reel/story/post counts differ from the offer is a deliverables change,
   // even if the AI missed it.
-  if (!out_of_scope.includes("deliverables_change") && asksToChangeDeliverables(text, context?.deliverables)) {
+  const codeSeesChange = asksToChangeDeliverables(text, context?.deliverables);
+  if (!out_of_scope.includes("deliverables_change") && codeSeesChange) {
     out_of_scope = [...out_of_scope, "deliverables_change"];
+  }
+  // Gate the other way too: the AI's own deliverables_change label needs corroboration in the text. Quoting a
+  // price for one item ("I charge 20k for a Reel") is a fee counter, not a request to change the work, and the AI
+  // flickered on exactly that (test case TC-04). Without a count mismatch or a change word, drop the label.
+  if (out_of_scope.includes("deliverables_change") && !codeSeesChange && !hasChangeHint(text)) {
+    out_of_scope = out_of_scope.filter((i) => i !== "deliverables_change");
+    if (intent === "OUT_OF_SCOPE" && out_of_scope.length === 0) {
+      intent = deal_intent ?? (fee !== null ? "COUNTER" : "UNCLEAR");
+    }
   }
   if (out_of_scope.length > 0 && intent !== "OUT_OF_SCOPE") {
     if (deal_intent === null && (DEAL_INTENTS as readonly string[]).includes(intent)) deal_intent = intent as DealIntent;

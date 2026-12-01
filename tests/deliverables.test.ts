@@ -8,7 +8,8 @@ import { handleInboundEmail, startLiveCampaign, type LiveDeps } from "@/lib/live
 import { MemoryStore } from "@/lib/live/memoryStore";
 import { isOptOut } from "@/lib/prefilter";
 import type { OutgoingEmail } from "@/lib/types";
-import { baseInvitations, buildWorkbook, MANAGER } from "./fixtures";
+import type { ClassifiedReply } from "@/lib/types";
+import { baseCreators, baseInvitations, buildWorkbook, MANAGER } from "./fixtures";
 
 const OFFER = "1 Reel and 2 Stories"; // INV-001 in the fixtures
 const REAL_REPLY = "Hey i am interested in the opportunity but can we do 1 reel and 1 story but\nin 12000.";
@@ -70,6 +71,51 @@ describe("AI classifier gets the offered deliverables and a code safety net", ()
     const fetchImpl = aiSays({ intent: "COUNTER", fee: 12000, out_of_scope: [], deal_intent: "COUNTER" });
     const c = await classifyReply(REAL_REPLY, { ...KEY, fetchImpl }, { deliverables: OFFER });
     expect(c).toMatchObject({ intent: "OUT_OF_SCOPE", out_of_scope: ["deliverables_change"], deal_intent: "COUNTER", classifier: "gemini" });
+  });
+});
+
+describe("AI over-flagging is gated (test case TC-04: 'I charge 20k for a Reel.')", () => {
+  const aiSays = (content: unknown) =>
+    vi.fn(async (_u: unknown, _i?: RequestInit) =>
+      new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 }),
+    );
+  const KEY = { apiKey: "test-key-not-real", timeoutMs: 500 };
+  const flagged = { intent: "OUT_OF_SCOPE", fee: 20000, out_of_scope: ["deliverables_change"], deal_intent: "COUNTER" };
+
+  it("drops the AI's deliverables_change when the reply only quotes a price for one item", async () => {
+    for (const reply of ["I charge 20k for a Reel.", "My rate for a reel is 12k", "I charge 18k for the Reel, okay?"]) {
+      const c = await classifyReply(reply, { ...KEY, fetchImpl: aiSays(flagged) }, { deliverables: OFFER });
+      expect(c.out_of_scope).toEqual([]);
+      expect(c.intent).toBe("COUNTER");
+      expect(c.classifier).toBe("gemini");
+    }
+  });
+
+  it("keeps the AI's label when the reply carries a change signal", async () => {
+    for (const reply of ["only reels please, 12k", "Can I skip the stories? 10k then.", "Could we swap the stories for a YouTube short? 10k"]) {
+      const c = await classifyReply(reply, { ...KEY, fetchImpl: aiSays(flagged) }, { deliverables: OFFER });
+      expect(c).toMatchObject({ intent: "OUT_OF_SCOPE", out_of_scope: ["deliverables_change"] });
+    }
+  });
+
+  it("keeps other out-of-scope items when only the deliverables label is dropped", async () => {
+    const both = { intent: "OUT_OF_SCOPE", fee: 20000, out_of_scope: ["deliverables_change", "exclusivity"], deal_intent: "COUNTER" };
+    const c = await classifyReply("I charge 20k for a Reel with exclusivity", { ...KEY, fetchImpl: aiSays(both) }, { deliverables: OFFER });
+    expect(c.out_of_scope).toEqual(["exclusivity"]);
+    expect(c.intent).toBe("OUT_OF_SCOPE");
+  });
+
+  it("TC-04 end to end: above max, counter at exactly the max, then confirmed (AI over-flags the first reply)", async () => {
+    const flaky = async (text: string, ctx?: { deliverables?: string }): Promise<ClassifiedReply> =>
+      classifyReply(text, { ...KEY, fetchImpl: aiSays(/20k/.test(text) ? flagged : { intent: "COUNTER", fee: 14000, out_of_scope: [], deal_intent: "COUNTER" }) }, ctx);
+    // Same fees as the supplied test workbook: C004 standard 10000, max 14000.
+    const roster = buildWorkbook({ creators: baseCreators.map((c) => (c.creator_id === "C004" ? { ...c, standard_fee: 10000, max_fee: 14000 } : c)) });
+    const res = await runCampaign(roster, { "INV-004": ["I charge 20k for a Reel.", "Okay, 14k works for me."] }, { env: {}, classify: flaky });
+    const r = res.results.find((x) => x.invite_id === "INV-004")!;
+    expect(r).toMatchObject({ status: "CONFIRMED", fee: 14000 });
+    expect(res.emails.filter((e) => e.subject.startsWith("[INV-004]")).map((e) => e.subject.replace(/^\[INV-004\] Glow Serum Launch: /, ""))).toEqual([
+      "collaboration offer", "revised offer", "collaboration confirmed",
+    ]);
   });
 });
 

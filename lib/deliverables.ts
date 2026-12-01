@@ -21,6 +21,21 @@ const CHANGE_CUE_RE = new RegExp(
 );
 const ONLY_RE = /\b(only|just)\b/;
 
+// Words that signal a change when a reply is talking about deliverables. Deliberately leaves out words that are
+// common in plain fee talk ("more", "just", "no", "also", "plus", "add").
+const HINT_RE =
+  /\b(only|instead|rather|swap|replace|change|different|extra|additional|fewer|less|skip|drop|without|remove|exclude|another|alternative|but not)\b/;
+const UNITISH_RE = /\b(reels?|stor(?:y|ies)|posts?|videos?|shorts?|carousels?|tiktoks?|lives?|content|youtube|instagram|deliverables?)\b/;
+
+/**
+ * Corroboration for the AI's own "deliverables_change" label. Stating a price for one item
+ * ("I charge 20k for a Reel") has no change hint, so the AI's label is dropped in that case.
+ */
+export function hasChangeHint(text: string | null | undefined): boolean {
+  const t = normaliseText(text ?? "");
+  return HINT_RE.test(t) && UNITISH_RE.test(t);
+}
+
 function unitOf(word: string): Unit {
   const w = word.toLowerCase();
   if (w.startsWith("reel")) return "reel";
