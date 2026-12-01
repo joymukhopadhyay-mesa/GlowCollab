@@ -170,7 +170,7 @@ export async function runCampaign(
       let p: Promise<ClassifiedReply>;
       if (isOptOut(text)) {
         p = Promise.resolve({ intent: "OPT_OUT", fee: null, out_of_scope: [], deal_intent: "DECLINE", classifier: "prefilter" });
-      } else if (Date.now() - started > budgetMs) {
+      } else if (Date.now() - started >= budgetMs) {
         p = Promise.resolve({ ...classifyFallback(text), classifier: "fallback", fallback_reason: "AI time budget used up" });
       } else {
         p = baseClassify(text).catch((err) => ({
