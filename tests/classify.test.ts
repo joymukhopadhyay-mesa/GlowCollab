@@ -30,6 +30,7 @@ describe("classifyReply with mocked Gemini (OpenRouter)", () => {
     const body = JSON.parse(String(init.body));
     expect(body.model).toBe("google/gemini-3.7-flash");
     expect(body.temperature).toBe(0);
+    expect(body.reasoning).toEqual({ effort: "minimal", exclude: true });
     expect(body.response_format.type).toBe("json_schema");
     expect(body.provider).toEqual({ only: ["google-vertex", "google-ai-studio"], allow_fallbacks: false, require_parameters: true });
     expect(body.messages[0].content).toMatch(/untrusted data/i);

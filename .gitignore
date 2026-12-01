@@ -23,3 +23,6 @@ coverage/
 
 # local-only docs (school brief is not published)
 docs/*.pdf
+
+# local tooling
+.claude/

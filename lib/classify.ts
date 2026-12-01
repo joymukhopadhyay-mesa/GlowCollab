@@ -17,7 +17,8 @@ import { normaliseFee, parseFee } from "./fees";
 import { isOptOut } from "./prefilter";
 
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-export const DEFAULT_MODEL = "google/gemini-3.7-flash";
+// Benchmarked: same accuracy as gemini-3.7-flash on our labelling cases, ~1s instead of ~17s.
+export const DEFAULT_MODEL = "google/gemini-3.5-flash-lite";
 export const DEFAULT_TIMEOUT_MS = 8000;
 
 export interface ClassifyOptions {
@@ -27,6 +28,8 @@ export interface ClassifyOptions {
   /** Injected in tests so no real network call is ever made. */
   fetchImpl?: typeof fetch;
   url?: string;
+  /** OpenRouter reasoning effort. Gemini 3.x Flash cannot disable thinking; "minimal" keeps it fast. */
+  reasoningEffort?: "minimal" | "low" | "medium" | "high";
 }
 
 export function classifyOptionsFromEnv(env: Record<string, string | undefined> = process.env): ClassifyOptions {
@@ -145,6 +148,8 @@ async function callGemini(text: string, opts: Required<Pick<ClassifyOptions, "ap
       body: JSON.stringify({
         model: opts.model,
         temperature: 0,
+        // Thinking is mandatory on Gemini 3.x Flash; OpenRouter maps "minimal" to the nearest supported level.
+        reasoning: { effort: opts.reasoningEffort ?? "minimal", exclude: true },
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: `<creator_reply>\n${neutralise(text)}\n</creator_reply>` },

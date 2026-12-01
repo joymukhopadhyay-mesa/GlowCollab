@@ -130,7 +130,7 @@ async function checkResend(): Promise<boolean> {
 }
 
 async function main() {
-  const model = process.env.GEMINI_MODEL || "google/gemini-3.7-flash";
+  const model = process.env.GEMINI_MODEL || "google/gemini-3.5-flash-lite";
   let ok = true;
   try {
     ok = (await checkText(model)) && ok;
