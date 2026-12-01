@@ -5,9 +5,11 @@ emails every invited creator, reads their replies, negotiates fees within the ap
 anything outside the brief to the manager, and sends one summary when every invitation is settled.
 
 - **Stack:** Next.js (App Router) + TypeScript, SheetJS, Gemini via OpenRouter (Google providers only), Resend, zod, Vitest.
-- **No login.** One page plus a JSON API.
+- **No login.** A small dashboard (Simulate, Live campaigns, Setup) plus a JSON API.
 - **Simulation mode (Phase 1):** creator replies are supplied with the request, and emails go to an outbox
-  (nothing is sent unless you explicitly ask for it).
+  (nothing is sent unless you explicitly ask for it). This is what the automated grader uses (`POST /api/run`).
+- **Live mode (Phase 2, optional):** real emails with Reply-To set to a Resend receiving address. Replies arrive
+  through a signed webhook, a cron tick sends reminders, and state lives in Postgres. See [Live mode](#live-mode-phase-2).
 
 ## How it works
 
@@ -67,6 +69,12 @@ settings for deployment.
 | `RESEND_API_KEY` | Resend key, used only for real sending. |
 | `EMAIL_FROM` | Sender address, e.g. `onboarding@resend.dev`, or an address on your verified Resend domain. |
 | `SEND_REAL_EMAILS` | Must be `true` for real sending to be possible at all. Anything else means outbox only. |
+| `DATABASE_URL` | *(live mode)* Postgres connection string (Neon pooled URL or Supabase pooler). If it's not set, live mode is disabled and the UI says so. |
+| `INBOUND_ADDRESS` | *(live mode)* Your Resend receiving address. It is set as Reply-To on every creator email. |
+| `RESEND_WEBHOOK_SECRET` | *(live mode)* The signing secret (`whsec_…`) of the Resend webhook for `email.received`. |
+| `CRON_SECRET` | *(live mode)* Shared secret that cron-job.org sends to `/api/tick`. |
+| `REMINDER_AFTER_MIN` | *(live mode, optional)* Minutes of silence before the one reminder. Default 30. |
+| `NO_RESPONSE_AFTER_MIN` | *(live mode, optional)* Minutes of silence before NO_RESPONSE. Default 60. |
 
 > **Resend test sender:** without a verified domain, Resend's test sender `onboarding@resend.dev` only
 > delivers to the email address of the Resend account owner. Other recipients get an error, which the
@@ -206,9 +214,81 @@ These are the assumptions I made where the brief is silent.
 42. Every email appears in the returned outbox with `sent` and `error`. A failed send is recorded on that email and the rest continue.
 43. Real sends are spaced about 0.6 s apart to respect Resend's rate limit.
 
+## Live mode (Phase 2)
+
+Live mode sits on top of simulation mode. `lib/rules.ts` and the `/api/run` response format are unchanged.
+
+```
+POST /api/live/campaigns ─► validate ─► store campaign + invitations ─► send offers (Reply-To: INBOUND_ADDRESS)
+creator replies ─► Resend receiving ─► POST /api/inbound (signed) ─► fetch body ─► strip quotes ─► classify ─► rules ─► save ─► send next email
+cron-job.org every ~5 min ─► POST /api/tick ─► reminder after 30 min / NO_RESPONSE after 60 min ─► summary once per campaign
+```
+
+| Piece | File |
+| --- | --- |
+| Orchestration (start, inbound, tick, summary) | `lib/live/engine.ts` |
+| Storage interface + Postgres + in-memory (tests) | `lib/live/types.ts`, `lib/live/pgStore.ts`, `lib/live/memoryStore.ts` |
+| Invite-ID and sender parsing, quote/signature stripping | `lib/live/inbound.ts` |
+| Svix webhook signature check, cron auth | `lib/live/webhook.ts` |
+| Env-driven wiring | `lib/live/config.ts`, `lib/live/deps.ts` |
+
+### Live API
+
+| Route | What it does |
+| --- | --- |
+| `POST /api/live/campaigns` | multipart `file` (.xlsx), optional `name`. Starts a live campaign. Invalid file: no campaign, zero creator emails, manager told. |
+| `GET /api/live/campaigns` | List of campaigns with status counts |
+| `GET /api/live/campaigns/:id` | Every invitation's state, plus the full message history |
+| `POST /api/inbound` | Resend webhook (`email.received`). Signature verified on the raw body; returns **401** if invalid. |
+| `POST` / `GET /api/tick` | Cron. Header `Authorization: Bearer <CRON_SECRET>` (or `x-cron-secret`). Returns **401** without it. |
+| `POST /api/live/simulate-reply` | Feed a reply in without real inbound email (same cron header). JSON `{ "from", "subject", "text" }` |
+| `GET /api/live/status` | Which live settings are configured. On/off flags only, never secret values. |
+
+UI: **Live campaigns** (`/live`) lists campaigns and starts new ones. Each campaign page (`/live/:id`) shows every
+invitation's status, current offer, flags, the next scheduled action, and its message history. **Setup** (`/setup`)
+shows what's configured and the exact webhook and cron URLs to copy.
+
+### Setting up live mode
+
+1. **Database.** Create a Postgres database (a Neon project `glowleaf-outreach` already exists for this repo) and put its
+   pooled connection string in `DATABASE_URL`. The tables are created automatically on first use.
+2. **Sending domain.** Real creator emails need a verified Resend domain, because the test sender only reaches your own inbox.
+   Set `EMAIL_FROM` to an address on it, e.g. `outreach@yourdomain.com`, and set `SEND_REAL_EMAILS=true`.
+3. **Receiving address.** In Resend, turn on **Receiving** for a domain and add the MX record Resend shows you at your DNS provider.
+   If the domain's root already receives email elsewhere, use a subdomain (e.g. `reply.yourdomain.com`) so existing mail isn't affected.
+   Then choose an address on it, e.g. `creators@reply.yourdomain.com`, and set it as `INBOUND_ADDRESS`.
+4. **Webhook.** Deploy first. Then in Resend go to **Webhooks → Add endpoint**, set the URL to `https://<your-app>.vercel.app/api/inbound`,
+   and choose the event `email.received`. Copy the signing secret (`whsec_…`) into `RESEND_WEBHOOK_SECRET` and redeploy.
+5. **Cron.** Generate a long random `CRON_SECRET`. On [cron-job.org](https://cron-job.org), create a job:
+   - URL `https://<your-app>.vercel.app/api/tick`
+   - schedule every 5 minutes
+   - request method POST
+   - advanced: header `Authorization: Bearer <CRON_SECRET>`
+6. Add all of the above to the Vercel environment variables and redeploy. The **Setup** page should show every item as Ready.
+
+Quick test before inbound email works:
+
+```bash
+curl -X POST https://<your-app>.vercel.app/api/live/simulate-reply \
+  -H "Authorization: Bearer $CRON_SECRET" -H "Content-Type: application/json" \
+  -d '{"from":"riya.kapoor@example.com","subject":"Re: [INV-001] Glow Serum Launch: collaboration offer","text":"Could you do 12k?"}'
+```
+
+### Live mode design decisions
+
+44. **Matching a reply.** The invite ID comes from the subject (`[INV-xxx]`, also inside `Re:` / `Fwd:`). The sender must be that invitation's creator, otherwise the email is ignored. Without an ID, the reply is matched by sender email to their newest open invitation. If several campaigns reuse an invite ID, the newest one wins.
+45. **Duplicates.** Each Resend email ID is processed once (`inbound_events` table). If processing fails, the key is released and the webhook returns 500, so Resend's retry can still succeed.
+46. **Cleaning a reply.** Quoted history is cut at the earliest of: "On … wrote:", "Original Message", an Outlook From:/Sent: block, `-- ` signature, "Sent from my …", or "Get Outlook". Lines starting with `>` are dropped. If nothing is left, the reply is classified as unclear.
+47. **Timing.** The clock starts when we send an email that waits for a reply (offer, counter or clarification). After `REMINDER_AFTER_MIN` the one reminder goes out, if it hasn't been used yet. NO_RESPONSE comes after `NO_RESPONSE_AFTER_MIN` from the same start. If the reminder went out late (e.g. the cron was down), the creator still gets the full gap after it.
+48. **Replies to final invitations** (confirmed, declined, escalated, opted out) are stored in the history but change nothing.
+49. **Summary.** "Creator outreach summary" is sent exactly once per campaign. An atomic database update claims it only when every invitation is final. Both the tick and the inbound handler try, so it goes out as soon as the last invitation settles.
+50. **Concurrency.** Each invitation row has a version number. A webhook and a tick touching the same invitation can't both apply a step; the loser re-reads and re-checks.
+51. **Sending in live mode** still requires `SEND_REAL_EMAILS=true`. Otherwise every email is stored as "recorded" (useful for a dry run). Only creator emails carry Reply-To; manager emails (escalation, summary) don't.
+52. **Security.** The webhook is verified with the Svix scheme (HMAC-SHA256 over `id.timestamp.body`, ±5 minutes). A test checks that it agrees with Resend's own SDK verifier. The cron secret is compared in constant time. `/api/live/status` and the Setup page show only on/off flags.
+
 ## Tests
 
-`npm test` runs about 140 Vitest tests. They cover:
+`npm test` runs about 170 Vitest tests. They cover:
 - every validation rule
 - the full negotiation matrix:
   - accept at standard fee
@@ -230,7 +310,25 @@ These are the assumptions I made where the brief is silent.
 - the mailer
 - the API routes
 
-Tests never call the AI or Resend. Both are mocked, and `tests/setup.ts` makes any stray network call fail.
+Live mode has its own tests:
+- reply parsing and quote stripping
+- webhook signature checks, including a match against Resend's SDK
+- cron authentication
+- reminder and no-response timing
+- full engine flows on the in-memory store with a fake clock:
+  - start, reply, and the summary sent exactly once
+  - duplicate deliveries
+  - the wrong sender
+  - matching by email when the subject has no invite ID
+  - reminders at 30 minutes and NO_RESPONSE at 60
+  - silence after a counter
+  - opt-out
+  - escalation
+  - a fooled AI
+  - retry after a failure
+  - concurrent updates
+
+Tests never call the AI, Resend or the database. They are mocked, and `tests/setup.ts` makes any stray network call fail.
 
 `docs/test-files/` has a valid workbook, `sample-replies.json` (which produces the brief's example summary),
 and one broken workbook per validation rule. `docs/test-files/README.md` lists the expected error for each.
@@ -239,7 +337,7 @@ and one broken workbook per validation rule. `docs/test-files/README.md` lists t
 
 1. Push this repo to GitHub. Check first that `git status` doesn't list `.env.local`; it is gitignored.
 2. In Vercel: **Add New → Project → Import** the GitHub repo. The framework preset is detected as **Next.js**, and the defaults are fine.
-3. In **Settings → Environment Variables**, add `OPENROUTER_API_KEY`, `GEMINI_MODEL`, `RESEND_API_KEY`, `EMAIL_FROM` and `SEND_REAL_EMAILS` for the Production environment (and Preview if you use it). Keep `SEND_REAL_EMAILS=false` unless you are doing a live demo.
+3. In **Settings → Environment Variables**, add `OPENROUTER_API_KEY`, `GEMINI_MODEL`, `RESEND_API_KEY`, `EMAIL_FROM` and `SEND_REAL_EMAILS` for the Production environment (and Preview if you use it). Keep `SEND_REAL_EMAILS=false` unless you are doing a live demo. For live mode, also add `DATABASE_URL`, `INBOUND_ADDRESS`, `RESEND_WEBHOOK_SECRET`, `CRON_SECRET` and, optionally, `REMINDER_AFTER_MIN` and `NO_RESPONSE_AFTER_MIN`.
 4. Deploy. After changing environment variables later, redeploy so they take effect.
 5. **Remove the login wall:** go to **Settings → Deployment Protection** and turn **Vercel Authentication** off, or at least make sure it doesn't cover the production domain. Otherwise the grader's script hits a Vercel login page instead of the API.
 6. Check that both endpoints respond on the production URL:
