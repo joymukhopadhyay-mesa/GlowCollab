@@ -259,7 +259,9 @@ shows what's configured and the exact webhook and cron URLs to copy.
    Then choose an address on it, e.g. `creators@reply.yourdomain.com`, and set it as `INBOUND_ADDRESS`.
 4. **Webhook.** Deploy first. Then in Resend go to **Webhooks → Add endpoint**, set the URL to `https://<your-app>.vercel.app/api/inbound`,
    and choose the event `email.received`. Copy the signing secret (`whsec_…`) into `RESEND_WEBHOOK_SECRET` and redeploy.
-5. **Cron.** Generate a long random `CRON_SECRET`. On [cron-job.org](https://cron-job.org), create a job:
+5. **Cron.** Generate a long random `CRON_SECRET`. The quickest way: create a cron-job.org API key (Console → Settings),
+   put it in `.env.local` as `CRONJOB_API_KEY`, and run `npm run setup-cron`. Check runs with `npm run setup-cron -- --status`.
+   Or create the job by hand on [cron-job.org](https://cron-job.org):
    - URL `https://<your-app>.vercel.app/api/tick`
    - schedule every 5 minutes
    - request method POST

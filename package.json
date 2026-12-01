@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "check-keys": "tsx scripts/check-keys.ts",
-    "make-test-files": "tsx scripts/make-test-files.ts"
+    "make-test-files": "tsx scripts/make-test-files.ts",
+    "setup-cron": "tsx scripts/setup-cron.ts"
   },
   "dependencies": {
     "lucide-react": "^1.85.0",
